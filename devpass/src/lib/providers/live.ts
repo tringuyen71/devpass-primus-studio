@@ -66,7 +66,7 @@ export function createLiveProvider(env: ServerEnv = readEnv(), deps: { loadCoreS
       return fetchGitHubProfile(username, now, { token: env.githubToken });
     },
 
-    async runBackendAttestation({ challenge, username, timeoutMs }) {
+    async runBackendAttestation({ challenge, username, timeoutMs, onDiagnostics }) {
       requireCapability("live", "zktlsAttestation", env);
       if (!env.primusAppId || !env.primusAppSecret) {
         throw new CapabilityUnavailableError("zktlsAttestation", "Primus app credentials are not configured.", describeConfig(env).primus.paths.backend.missingEnv);
@@ -79,6 +79,7 @@ export function createLiveProvider(env: ServerEnv = readEnv(), deps: { loadCoreS
         recipient: expectedRecipient(challenge.id, username),
         additionParams: buildAdditionParams(challenge.nonce, challenge.id),
         timeoutMs,
+        onDiagnostics,
       });
     },
 

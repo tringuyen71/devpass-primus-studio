@@ -63,7 +63,10 @@ export function fakeLiveProvider(opts: { forgeScore?: boolean } = {}): PrimusPro
     mode: "live",
     profile,
     getGitHubProfile: async () => profile,
-    runBackendAttestation: async ({ challenge }) => signPayload(livePayload(challenge, profile)),
+    runBackendAttestation: async ({ challenge, onDiagnostics }) => {
+      onDiagnostics?.({ coldStart: false, phases: [{ name: "attest", ms: 12 }], totalMs: 12, failedPhase: null, instanceUptimeSec: 1, node: process.version });
+      return signPayload(livePayload(challenge, profile));
+    },
     requestAttestation: async () => ({ attestation: null, signedRequest: "{}", appId: "app", instructions: "run zkTLS" }),
     submitDvcTask: async () => ({ taskId: "task-1", status: "queued", programId: "prog" }),
     pollDvcTask: async () => ({ status: "done", proofFixture: JSON.stringify({ proof: "x" }), resultText: "ok", error: null }),

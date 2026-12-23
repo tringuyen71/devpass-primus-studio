@@ -169,6 +169,18 @@ export interface PrimusAttestation {
   signatures: string[];
 }
 
+/** Timing facts about one backend attestation run. No secrets, no payloads. */
+export interface AttestationDiagnostics {
+  /** true when the WASM runtime had to be initialised in this request (cold instance). */
+  coldStart: boolean;
+  phases: { name: string; ms: number }[];
+  totalMs: number;
+  /** Phase that failed or timed out, when the run did not succeed. */
+  failedPhase: string | null;
+  instanceUptimeSec: number;
+  node: string;
+}
+
 export type AttestationMethod = "backend" | "extension" | "simulated";
 
 export interface Attestation {
@@ -193,6 +205,8 @@ export interface Attestation {
   attestedFields: Record<string, string | number> | null;
   verifiedAt: string | null;
   failureReason: string | null;
+  /** Backend runs only: phase timings for troubleshooting. */
+  diagnostics?: AttestationDiagnostics | null;
   /** Server-fetched GitHub snapshot used for scoring. */
   profile: GitHubProfile | null;
   createdAt: string;

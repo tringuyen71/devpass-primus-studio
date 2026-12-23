@@ -3,7 +3,7 @@
  * LivePrimusProvider performs real calls only when configured, and otherwise
  * throws CapabilityUnavailableError. It never falls back to fake success.
  */
-import type { AppMode, Challenge, GitHubProfile, PrimusAttestation } from "../types";
+import type { AppMode, AttestationDiagnostics, Challenge, GitHubProfile, PrimusAttestation } from "../types";
 
 export interface AttestationRequestResult {
   /** Demo: a pre-built SIMULATED attestation. Live: always null (the user runs the zkTLS session). */
@@ -53,7 +53,7 @@ export interface PrimusProvider {
    * for GET https://api.github.com/users/{login}. Resolves the raw attestation.
    * Demo throws: it never runs zkTLS.
    */
-  runBackendAttestation(ctx: { challenge: Challenge; username: string; timeoutMs?: number }): Promise<PrimusAttestation>;
+  runBackendAttestation(ctx: { challenge: Challenge; username: string; timeoutMs?: number; onDiagnostics?: (d: AttestationDiagnostics) => void }): Promise<PrimusAttestation>;
   submitDvcTask(ctx: { attestation: PrimusAttestation; profile: GitHubProfile; now: Date }): Promise<DvcSubmitResult & { programId: string }>;
   pollDvcTask(ctx: { taskId: string; attestation: PrimusAttestation; profile: GitHubProfile; now: Date }): Promise<DvcPollResult>;
   verifyProof(ctx: { proofFixture: string; programId: string }): Promise<ProofVerifyResult>;

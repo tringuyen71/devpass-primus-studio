@@ -114,7 +114,7 @@ describe("core SDK adapter", () => {
     const profile = fakeLiveProvider().profile;
     const core = fakeCore(async () => signPayload(livePayload(challenge, profile)));
     const att = await runBackendAttestation({ loader: core.loader, appId: "0xapp", appSecret: SECRET_KEY, username: "octo-live", recipient, additionParams });
-    expect(core.seen.init).toEqual(["0xapp", SECRET_KEY, "auto"]);
+    expect(core.seen.init).toEqual(["0xapp", SECRET_KEY, "wasm"]);
     const [req, , opts] = core.seen.gen as [{ url: string }, unknown, { userAddress: string; additionParams: string }];
     expect(req.url).toBe("https://api.github.com/users/octo-live");
     expect(opts.userAddress).toBe(recipient);

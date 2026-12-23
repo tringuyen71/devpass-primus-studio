@@ -3,6 +3,7 @@
 import { ArrowRight, Loader2, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { api } from "@/lib/client/api";
 import { CapabilityPanel } from "@/components/CapabilityPanel";
 import { ConfigStatusPanel } from "@/components/ConfigStatusPanel";
 import { useSettings } from "@/components/SettingsProvider";
@@ -30,6 +31,7 @@ export default function VerificationPage() {
   const [draft, setDraft] = useState("");
   const [pasted, setPasted] = useState("");
   const [extension, setExtension] = useState<boolean | null>(null);
+  const [warm, setWarm] = useState<{ state: "idle" | "warming" | "ready" | "failed"; ms?: number; cold?: boolean; error?: string }>({ state: "idle" });
   const { attestation: att, proof, passport } = f.rec;
   const caps = f.active;
   const live = mode === "live";
@@ -46,6 +48,20 @@ export default function VerificationPage() {
   const s6: StepState = unavailable("passportIssuance") ? "unavailable" : f.busy === "passport" ? "pending" : passport ? "success" : f.errors.passport ? "failed" : "idle";
 
   const attReady = att?.status === "received" || att?.status === "verified";
+  const backendReady = live && !!allCaps?.config.primus.paths.backend.ready;
+  // Start the WASM runtime and Primus node discovery before the user asks for an attestation,
+  // so the request itself does not pay the cold start. Best effort: another server instance may answer later.
+  useEffect(() => {
+    if (!backendReady) return;
+    let cancelled = false;
+    setWarm({ state: "warming" });
+    api<{ probe: { ok: boolean; durationMs: number; error: string | null; diagnostics: { coldStart: boolean } | null } }>("/api/primus/runtime")
+      .then((r) => !cancelled && setWarm(r.probe.ok ? { state: "ready", ms: r.probe.durationMs, cold: r.probe.diagnostics?.coldStart } : { state: "failed", error: r.probe.error ?? "Runtime check failed." }))
+      .catch((e: Error) => !cancelled && setWarm({ state: "failed", error: e.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [backendReady]);
   const awaitingZkTls = live && att?.method === "extension" && att.status === "pending";
   const backendRunning = live && att?.method === "backend" && att.status === "pending";
   useEffect(() => {
@@ -102,10 +118,20 @@ export default function VerificationPage() {
 
         <StepCard n={2} title="Request Primus zkTLS attestation" state={s2} simulated={mode === "demo"} unavailableReason={unavailable("zktlsAttestation")}
           description={live ? `The server issues a one-time challenge and runs the zkTLS session for api.github.com itself with the Primus core SDK. No extension or template needed.${inline ? ` On this host the request waits up to ${budget} s and verifies the result before answering.` : ""}` : "Demo: the server generates a simulated attestation locally. No zkTLS session takes place."}>
+          {backendReady && warm.state !== "idle" && (
+            <p className="text-xs text-slate-400" role="status" aria-live="polite">
+              Primus runtime: {warm.state === "warming" ? "warming up on the server" : warm.state === "ready" ? `ready (${Math.round((warm.ms ?? 0) / 100) / 10} s${warm.cold ? ", cold start" : ", already warm"})` : `not ready: ${warm.error}`}
+            </p>
+          )}
           {err("attest")}
           <Run id="attest" busy={f.busy} onClick={() => f.requestAttestation("backend")} disabled={s2 === "unavailable" || !f.username || s1 !== "success"}>{att ? "Request a new attestation" : "Request attestation"}</Run>
           {backendRunning && <p className="flex items-center gap-2 text-sm text-sky" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Primus is attesting api.github.com over zkTLS (usually 10 to 60 seconds). This page updates automatically.</p>}
           {att?.status === "failed" && <ErrorState message={`The Primus attestation failed: ${att.failureReason ?? "unknown error"}. Request a new one.`} />}
+          {att?.diagnostics && (
+            <p className="mono break-words text-xs text-slate-500">
+              timing: {att.diagnostics.phases.map((p) => `${p.name} ${p.ms} ms`).join(" · ")} · total {att.diagnostics.totalMs} ms · {att.diagnostics.coldStart ? "cold start" : "warm"}{att.diagnostics.failedPhase ? ` · failed at ${att.diagnostics.failedPhase}` : ""}
+            </p>
+          )}
           {att && (
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div><dt className="label-caps">Attestation ID</dt><dd><CopyHash value={att.id} label="attestation ID" /></dd></div>

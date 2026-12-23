@@ -8,6 +8,8 @@ interface Probe {
   ok: boolean;
   durationMs: number;
   nodesReachable: boolean;
+  warm: boolean;
+  diagnostics: { coldStart: boolean; phases: { name: string; ms: number }[] } | null;
   error: string | null;
 }
 
@@ -41,7 +43,8 @@ export function RuntimeCheck() {
       <div role="status" aria-live="polite" className="mt-3 text-sm">
         {state.probe && (
           <p className={state.probe.ok ? "text-mint" : "text-rose-300"}>
-            {state.probe.ok ? `Runtime OK in ${state.probe.durationMs} ms. Primus nodes ${state.probe.nodesReachable ? "reachable" : "not reachable"}.` : `Runtime failed: ${state.probe.error}`}
+            {state.probe.ok ? `Runtime OK in ${state.probe.durationMs} ms (${state.probe.warm ? "already warm" : "cold start"}). Primus nodes ${state.probe.nodesReachable ? "reachable" : "not reachable"}.` : `Runtime failed: ${state.probe.error}`}
+            {state.probe.diagnostics && <span className="mono block text-xs text-slate-400">{state.probe.diagnostics.phases.map((p) => `${p.name} ${p.ms} ms`).join(" · ") || "no phases"}</span>}
           </p>
         )}
         {state.error && <p className="text-rose-300">{state.error}</p>}

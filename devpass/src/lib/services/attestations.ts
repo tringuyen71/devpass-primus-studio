@@ -120,7 +120,7 @@ async function withDeadline(work: Promise<void>, ms: number, onTimeout: () => vo
 /** Runs the real zkTLS session; records the outcome on the attestation. Never throws. */
 function runBackend(ctx: Ctx, att: Attestation, challenge: Challenge, timeoutMs?: number): Promise<void> {
   return ctx.provider
-    .runBackendAttestation({ challenge, username: att.subject.username, timeoutMs })
+    .runBackendAttestation({ challenge, username: att.subject.username, timeoutMs, onDiagnostics: (d) => { att.diagnostics = d; } })
     .then((payload) => {
       if (att.status !== "pending") return; // already timed out or replaced
       ctx.store.payloads.set(att.id, payload);
