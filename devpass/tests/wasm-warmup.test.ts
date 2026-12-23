@@ -126,3 +126,28 @@ describe.skipIf(process.env.DEVPASS_NETWORK_TESTS !== "1")("real core SDK runtim
     expect(second.durationMs).toBeLessThan(first.durationMs);
   }, 90_000);
 });
+
+// Real SDK with a THROWAWAY key (not a Primus secret): shows the error shape and that it is fully described.
+describe.skipIf(process.env.DEVPASS_NETWORK_TESTS !== "1")("real core SDK attestation error shape (network, dummy key)", () => {
+  it("reports the real code, algorithm description, request summary and attempts", async () => {
+    const { runBackendAttestation, BackendAttestationError } = await import("../src/lib/primus/core-sdk");
+    const { generatePrivateKey } = await import("viem/accounts");
+    const key = generatePrivateKey();
+    let diag: import("../src/lib/types").AttestationDiagnostics | null = null;
+    const err = await runBackendAttestation({
+      appId: "0xaccbf041648940935c0b68487fe1477f225d7cf9",
+      appSecret: key,
+      username: "octocat",
+      recipient: "0x" + "ab".repeat(20),
+      additionParams: JSON.stringify({ n: "x" }),
+      timeoutMs: 40_000,
+      onDiagnostics: (d) => (diag = d),
+    }).then(() => null, (e: unknown) => e);
+    console.info("NETWORK-TEST message:", (err as Error)?.message);
+    console.info("NETWORK-TEST diagnostics:", JSON.stringify(diag));
+    expect(err).toBeInstanceOf(BackendAttestationError);
+    expect((err as Error).message).not.toContain(key);
+    expect(JSON.stringify(diag)).not.toContain(key.slice(2));
+    expect(diag).not.toBeNull();
+  }, 60_000);
+});

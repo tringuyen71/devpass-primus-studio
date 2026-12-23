@@ -93,7 +93,7 @@ export async function startAttestation(ctx: Ctx, username: string, method: Start
         try {
           checks = (await verifyAttestation({ ...ctx, now: new Date(ctx.now.getTime() + (Date.now() - startedAt)) }, att.id)).checks;
         } catch (e) {
-          att.failureReason = (e as Error).message.slice(0, 300);
+          att.failureReason = (e as Error).message.slice(0, 600);
         }
       }
     } else if (useBackend) {
@@ -131,7 +131,7 @@ function runBackend(ctx: Ctx, att: Attestation, challenge: Challenge, timeoutMs?
     .catch((e: unknown) => {
       if (att.status !== "pending") return;
       att.status = "failed";
-      att.failureReason = e instanceof Error ? e.message.slice(0, 300) : "The Primus attestation failed.";
+      att.failureReason = e instanceof Error ? e.message.slice(0, 600) : "The Primus attestation failed.";
       log({ ...ctx, now: new Date() }, "attestation.backend", false, att.id, att.failureReason);
     });
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client/api";
 import { CapabilityPanel } from "@/components/CapabilityPanel";
+import { DiagnosticsView } from "@/components/DiagnosticsView";
 import { ConfigStatusPanel } from "@/components/ConfigStatusPanel";
 import { useSettings } from "@/components/SettingsProvider";
 import { StepCard } from "@/components/StepCard";
@@ -127,11 +128,7 @@ export default function VerificationPage() {
           <Run id="attest" busy={f.busy} onClick={() => f.requestAttestation("backend")} disabled={s2 === "unavailable" || !f.username || s1 !== "success"}>{att ? "Request a new attestation" : "Request attestation"}</Run>
           {backendRunning && <p className="flex items-center gap-2 text-sm text-sky" role="status"><Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Primus is attesting api.github.com over zkTLS (usually 10 to 60 seconds). This page updates automatically.</p>}
           {att?.status === "failed" && <ErrorState message={`The Primus attestation failed: ${att.failureReason ?? "unknown error"}. Request a new one.`} />}
-          {att?.diagnostics && (
-            <p className="mono break-words text-xs text-slate-500">
-              timing: {att.diagnostics.phases.map((p) => `${p.name} ${p.ms} ms`).join(" · ")} · total {att.diagnostics.totalMs} ms · {att.diagnostics.coldStart ? "cold start" : "warm"}{att.diagnostics.failedPhase ? ` · failed at ${att.diagnostics.failedPhase}` : ""}
-            </p>
-          )}
+          {att?.diagnostics && <DiagnosticsView d={att.diagnostics} />}
           {att && (
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div><dt className="label-caps">Attestation ID</dt><dd><CopyHash value={att.id} label="attestation ID" /></dd></div>

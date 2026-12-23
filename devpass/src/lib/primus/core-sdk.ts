@@ -13,7 +13,7 @@
  * https://docs-test.padolabs.org/build/developer-hub, https://dev.primuslabs.xyz
  */
 import { createHash } from "node:crypto";
-import type { AttestationDiagnostics, PrimusAttestation } from "../types";
+import type { AttestationDiagnostics, AttestationRequestSummary, PrimusAttestation, SdkErrorDetail } from "../types";
 import { WarmupError, warmWasm } from "./wasm-warmup";
 import { PrimusAttestationSchema } from "./schema";
 
@@ -60,13 +60,92 @@ export function buildGithubAttestationRequest(username: string) {
 export class BackendAttestationError extends Error {
   readonly code: string;
   readonly phase: string;
-  constructor(code: string, message: string, phase = "attest") {
+  readonly detail: SdkErrorDetail | null;
+  constructor(code: string, message: string, phase = "attest", detail: SdkErrorDetail | null = null) {
     super(message);
     this.name = "BackendAttestationError";
     this.code = code;
     this.phase = phase;
+    this.detail = detail;
   }
 }
+
+/* ------------------------------------------------------------------ safe diagnostics */
+
+function clean(v: unknown, secrets: (string | null | undefined)[], max = 240): string | null {
+  if (v === undefined || v === null || typeof v === "object") return null;
+  const text = redact(String(v), secrets).replace(/\s+/g, " ").trim();
+  return text ? text.slice(0, max) : null;
+}
+
+/**
+ * The SDK shows its generic "Undefined error" text for any code it has no entry for, which hides the
+ * real code. This keeps the code, the algorithm return code/description and the per-stage status, and
+ * nothing else (no request headers, no signatures, no raw payload).
+ */
+export function describeSdkError(e: unknown, secrets: (string | null | undefined)[] = []): SdkErrorDetail {
+  const err = (e ?? {}) as { name?: unknown; code?: unknown; subCode?: unknown; message?: unknown; data?: unknown };
+  const data = typeof err.data === "object" && err.data !== null ? (err.data as Record<string, unknown>) : {};
+  const details = typeof data.details === "object" && data.details !== null ? (data.details as Record<string, unknown>) : {};
+  const errlogRaw = typeof details.errlog === "object" && details.errlog !== null ? (details.errlog as Record<string, unknown>) : null;
+  const stages = Object.entries(details)
+    .filter(([, v]) => typeof v === "object" && v !== null && ("status" in (v as object) || "errlog" in (v as object)))
+    .map(([stage, v]) => {
+      const o = v as { status?: unknown; statusDescription?: unknown; errlog?: { code?: unknown } };
+      return { stage: stage.slice(0, 40), status: clean(o.status, secrets, 20), statusDescription: clean(o.statusDescription, secrets, 60), errCode: clean(o.errlog?.code, secrets, 20) };
+    });
+  const sdkCode = clean(err.code, secrets, 30) ?? "unknown";
+  const message = typeof err.message === "string" ? err.message : "";
+  const retdesc = clean(data.retdesc, secrets);
+  // errlog.code "0" (or none) makes the SDK print "Undefined error"; the real code leads retdesc ("10003:...").
+  const fromDesc = /^(\d{4,6}):/.exec(retdesc ?? "")?.[1];
+  const code = ["0", "", "unknown", "99999"].includes(sdkCode) && fromDesc ? fromDesc : sdkCode;
+  return {
+    name: clean(err.name, secrets, 60) ?? "Error",
+    code,
+    subCode: clean(err.subCode, secrets, 30),
+    messageIsGeneric: /^Undefined error/i.test(message) || (sdkCode !== code && !NET_TEXT[code]),
+    retcode: clean(data.retcode, secrets, 10),
+    retdesc,
+    errlog: errlogRaw ? { code: clean(errlogRaw.code, secrets, 20), type: clean(errlogRaw.type, secrets, 60), desc: clean(errlogRaw.desc, secrets) } : null,
+    stages,
+  };
+}
+
+/** Human message that always carries the real code and the algorithm's own description. */
+export function sdkErrorMessage(d: SdkErrorDetail, sdkMessage: string): string {
+  const head = `Primus error ${d.code}${d.subCode ? `:${d.subCode}` : ""}`;
+  const text = NET_TEXT[d.code] ?? (d.messageIsGeneric ? "the SDK has no text for this code" : sdkMessage);
+  const why = d.retdesc ?? d.errlog?.desc;
+  return why ? `${head}: ${text} (${why})` : `${head}: ${text}`;
+}
+
+/** SDK texts for network-class codes, used when the SDK itself shows only its generic message. */
+const NET_TEXT: Record<string, string> = {
+  "10001": "unstable connection to the Primus network",
+  "10002": "connection to the Primus network interrupted during attestation",
+  "10003": "connection to the Primus attestation server (algorithm node) failed or was interrupted",
+  "10004": "connection to the data source through the Primus proxy failed or was interrupted",
+};
+
+export function summariseRequest(username: string, additionParams: string): AttestationRequestSummary {
+  const { request, responseResolves } = buildGithubAttestationRequest(username);
+  const u = new URL(request.url);
+  return {
+    method: request.method,
+    host: u.host,
+    path: u.pathname,
+    headerNames: Object.keys(request.header),
+    parsePaths: responseResolves.map((r) => r.parsePath),
+    algorithm: ATT_MODE.algorithmType,
+    resultType: ATT_MODE.resultType,
+    additionParamsBytes: additionParams.length,
+  };
+}
+
+const ATT_MODE = { algorithmType: "proxytls", resultType: "plain" } as const;
+/** Network-class codes worth one retry; 99999 is the SDK's catch-all. */
+const RETRYABLE = new Set(["10001", "10002", "10003", "10004", "50006", "50009", "99999"]);
 
 /** Removes secret material from any message before it is stored or returned. */
 export function redact(message: string, secrets: (string | null | undefined)[]): string {
@@ -115,6 +194,9 @@ class PhaseClock {
   readonly phases: { name: string; ms: number }[] = [];
   failedPhase: string | null = null;
   cold = false;
+  request: AttestationRequestSummary | undefined;
+  sdkError: SdkErrorDetail | null = null;
+  attempts: { attempt: number; code: string; retcode: string | null; ms: number }[] = [];
   private readonly t0 = Date.now();
   async run<T>(name: string, fn: () => Promise<T>): Promise<T> {
     const s = Date.now();
@@ -135,6 +217,9 @@ class PhaseClock {
       failedPhase: this.failedPhase,
       instanceUptimeSec: Math.round((Date.now() - bootedAt) / 1000),
       node: process.version,
+      request: this.request,
+      sdkError: this.sdkError,
+      attempts: this.attempts.length ? this.attempts : undefined,
     };
   }
 }
@@ -223,12 +308,27 @@ export async function runBackendAttestation(input: BackendRunInput): Promise<Pri
     try {
       ({ sdk, cached } = await ensureSession({ loader: input.loader, appId: input.appId, appSecret: input.appSecret, deadline }, clock));
       const { request, responseResolves } = buildGithubAttestationRequest(input.username);
-      const attRequest = sdk.generateRequestParams(request, responseResolves, {
-        userAddress: input.recipient,
-        additionParams: input.additionParams,
-        attMode: { algorithmType: "proxytls", resultType: "plain" },
-      });
-      const raw = await clock.run("attest", () => sdk!.startAttestation(attRequest, Math.max(5_000, deadline - Date.now() - 1_500)));
+      clock.request = summariseRequest(input.username, input.additionParams);
+      let raw: unknown;
+      for (let attempt = 1; ; attempt++) {
+        const attRequest = sdk.generateRequestParams(request, responseResolves, {
+          userAddress: input.recipient,
+          additionParams: input.additionParams,
+          attMode: { ...ATT_MODE },
+        });
+        const started = Date.now();
+        try {
+          raw = await clock.run("attest", () => sdk!.startAttestation(attRequest, Math.max(5_000, deadline - Date.now() - 1_500)));
+          clock.failedPhase = null;
+          break;
+        } catch (e) {
+          const d = describeSdkError(e, secrets);
+          clock.sdkError = d;
+          clock.attempts.push({ attempt, code: `${d.code}${d.subCode ? `:${d.subCode}` : ""}`, retcode: d.retcode, ms: Date.now() - started });
+          if (attempt >= 2 || !RETRYABLE.has(d.code) || deadline - Date.now() < 15_000) throw e;
+          await new Promise((r) => setTimeout(r, 1_000));
+        }
+      }
       const parsed = PrimusAttestationSchema.safeParse(raw);
       if (!parsed.success) throw new BackendAttestationError("bad_shape", "Primus returned an attestation in an unexpected shape.", "attest");
       return parsed.data as PrimusAttestation;
@@ -239,10 +339,10 @@ export async function runBackendAttestation(input: BackendRunInput): Promise<Pri
       const phase = clock.failedPhase ?? "attest";
       if (e instanceof BackendAttestationError) throw withPhaseNote(e, phase, clock);
       if (e instanceof WarmupError) throw new BackendAttestationError("wasm_timeout", e.message, "wasm_ready");
-      const err = e as { code?: unknown; message?: unknown };
-      const code = typeof err.code === "string" || typeof err.code === "number" ? String(err.code) : "primus_error";
-      const msg = typeof err.message === "string" && err.message ? err.message : "The Primus attestation did not complete.";
-      throw withPhaseNote(new BackendAttestationError(code, redact(msg, secrets), phase), phase, clock);
+      const detail = describeSdkError(e, secrets);
+      clock.sdkError = detail;
+      const sdkMsg = typeof (e as { message?: unknown }).message === "string" && (e as { message: string }).message ? (e as { message: string }).message : "The Primus attestation did not complete.";
+      throw withPhaseNote(new BackendAttestationError(detail.code === "unknown" ? "primus_error" : detail.code, sdkErrorMessage(detail, redact(sdkMsg, secrets)), phase, detail), phase, clock);
     } finally {
       if (input.loader && sdk) await sdk.close().catch(() => undefined);
       input.onDiagnostics?.(clock.report());
@@ -253,7 +353,7 @@ export async function runBackendAttestation(input: BackendRunInput): Promise<Pri
 /** Appends where it failed and whether the instance was cold, so a user can act on it. */
 function withPhaseNote(e: BackendAttestationError, phase: string, clock: PhaseClock): BackendAttestationError {
   const note = ` [phase: ${phase}, ${clock.report().totalMs} ms elapsed${clock.cold ? ", cold start" : ""}]`;
-  return e.message.includes("[phase:") ? e : new BackendAttestationError(e.code, e.message + note, phase);
+  return e.message.includes("[phase:") ? e : new BackendAttestationError(e.code, e.message + note, phase, e.detail);
 }
 
 export interface RuntimeProbe {

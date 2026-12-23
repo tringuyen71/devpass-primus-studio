@@ -179,6 +179,35 @@ export interface AttestationDiagnostics {
   failedPhase: string | null;
   instanceUptimeSec: number;
   node: string;
+  /** What was attested: host/path/method and parse paths only. No headers, secrets or signatures. */
+  request?: AttestationRequestSummary;
+  /** Sanitised detail of the last SDK error, when the run failed. */
+  sdkError?: SdkErrorDetail | null;
+  /** One entry per attempt (the run retries once on transient network errors). */
+  attempts?: { attempt: number; code: string; retcode: string | null; ms: number }[];
+}
+
+export interface AttestationRequestSummary {
+  method: string;
+  host: string;
+  path: string;
+  headerNames: string[];
+  parsePaths: string[];
+  algorithm: string;
+  resultType: string;
+  additionParamsBytes: number;
+}
+
+export interface SdkErrorDetail {
+  name: string;
+  code: string;
+  subCode: string | null;
+  /** true when the SDK has no text for this code and showed its generic "Undefined error" message. */
+  messageIsGeneric: boolean;
+  retcode: string | null;
+  retdesc: string | null;
+  errlog: { code: string | null; type: string | null; desc: string | null } | null;
+  stages: { stage: string; status: string | null; statusDescription: string | null; errCode: string | null }[];
 }
 
 export type AttestationMethod = "backend" | "extension" | "simulated";

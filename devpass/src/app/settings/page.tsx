@@ -1,5 +1,6 @@
 "use client";
 
+import { describeLiveStatus } from "@/lib/live-status";
 import { FlaskConical, Radio } from "lucide-react";
 import { useEffect, useState } from "react";
 import { CapabilityPanel } from "@/components/CapabilityPanel";
@@ -41,9 +42,12 @@ export default function SettingsPage() {
               </button>
             ))}
           </div>
-          {s.mode === "live" && s.caps && !s.caps.liveConfigured && (
-            <div className="mt-4"><ErrorState message="Live mode not configured. Attestation, proof and passport issuance are disabled. See the capability list for the exact missing environment variables, and the going-live checklist in Docs." /></div>
-          )}
+          {s.mode === "live" && s.caps && (() => {
+            const st = describeLiveStatus(s.caps);
+            if (st.level === "none") return <div className="mt-4"><ErrorState message={`${st.title}. ${st.body} See the going-live checklist in Docs.`} /></div>;
+            if (st.level === "partial") return <p className="mt-4 rounded-lg border border-sky/30 bg-sky/[0.07] p-3 text-sm text-sky-100" role="status"><strong>{st.title}.</strong> {st.body}</p>;
+            return null;
+          })()}
         </Card>
 
         <Card>
