@@ -78,6 +78,7 @@ export function createLiveProvider(env: ServerEnv = readEnv(), deps: { loadCoreS
         username,
         recipient: expectedRecipient(challenge.id, username),
         additionParams: buildAdditionParams(challenge.nonce, challenge.id),
+        mode: env.attestationMode,
         timeoutMs,
         onDiagnostics,
       });

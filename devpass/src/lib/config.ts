@@ -5,7 +5,7 @@
  * component. Capability flags are derived here and exposed via /api/capabilities.
  */
 import { serverEnvSource } from "./env-file";
-import type { AppMode, CapabilitiesResponse, CapabilityFlags, CapabilityKey, ConfigStatus } from "./types";
+import type { AppMode, AttestationMode, CapabilitiesResponse, CapabilityFlags, CapabilityKey, ConfigStatus } from "./types";
 
 /** Production attestor address published in primus-labs/zktls-js-sdk (src/config/constants.ts). */
 export const PRIMUS_PRODUCTION_ATTESTOR = "0x5Ed3176045F68617B0958a61ac1868875C98C14d";
@@ -53,6 +53,11 @@ export interface ServerEnv {
   attestationExecution: "background" | "inline";
   /** Total time one inline request may spend. Netlify's synchronous limit is 60 s. */
   attestationInlineBudgetMs: number;
+  /**
+   * zkTLS model for the backend path. proxytls is the SDK default. auto tries proxytls first and, on
+   * connection failures only, mpctls on the next attempt (a different Primus endpoint), then proxytls again.
+   */
+  attestationMode: AttestationMode;
 }
 
 const clean = (v: string | undefined): string | null => {
@@ -68,6 +73,11 @@ function clampBudget(raw: string | null): number {
 }
 
 /** Serverless hosts (Netlify/AWS Lambda/Vercel) run inline. Override with DEVPASS_ATTESTATION_EXECUTION. */
+function attestationModeOf(v: string | undefined): AttestationMode {
+  const m = (v ?? "").toLowerCase();
+  return m === "proxytls" || m === "mpctls" ? m : "auto";
+}
+
 function executionMode(env: Record<string, string | undefined>): "background" | "inline" {
   const override = clean(env.DEVPASS_ATTESTATION_EXECUTION)?.toLowerCase();
   if (override === "inline" || override === "background") return override;
@@ -90,6 +100,7 @@ export function readEnv(env: Record<string, string | undefined> = serverEnvSourc
     defaultMode: clean(env.NEXT_PUBLIC_APP_MODE)?.toLowerCase() === "live" ? "live" : "demo",
     attestationExecution: executionMode(env),
     attestationInlineBudgetMs: clampBudget(clean(env.DEVPASS_ATTESTATION_BUDGET_MS)),
+    attestationMode: attestationModeOf(clean(env.PRIMUS_ATTESTATION_MODE) ?? undefined),
   };
 }
 
@@ -197,7 +208,7 @@ export function describeConfig(env: ServerEnv = readEnv()): ConfigStatus {
       configured: env.dvcEndpoint !== null && env.dvcProgramId !== null,
     },
     verifier: { endpointPresent: env.verifierEndpoint !== null },
-    runtime: { attestationExecution: env.attestationExecution, inlineBudgetSeconds: Math.round(env.attestationInlineBudgetMs / 1000) },
+    runtime: { attestationExecution: env.attestationExecution, inlineBudgetSeconds: Math.round(env.attestationInlineBudgetMs / 1000), attestationMode: env.attestationMode },
     github: { tokenPresent: env.githubToken !== null },
   };
 }

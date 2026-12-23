@@ -13,7 +13,8 @@
  * https://docs-test.padolabs.org/build/developer-hub, https://dev.primuslabs.xyz
  */
 import { createHash } from "node:crypto";
-import type { AttestationDiagnostics, AttestationRequestSummary, PrimusAttestation, SdkErrorDetail } from "../types";
+import type { AttestationDiagnostics, AttestationMode, AttestationRequestSummary, NetworkProbe, PrimusAttestation, SdkErrorDetail } from "../types";
+import { probePrimusNetwork } from "./net-probe";
 import { WarmupError, warmWasm } from "./wasm-warmup";
 import { PrimusAttestationSchema } from "./schema";
 
@@ -128,7 +129,7 @@ const NET_TEXT: Record<string, string> = {
   "10004": "connection to the data source through the Primus proxy failed or was interrupted",
 };
 
-export function summariseRequest(username: string, additionParams: string): AttestationRequestSummary {
+export function summariseRequest(username: string, additionParams: string, algorithm: "proxytls" | "mpctls" = "proxytls"): AttestationRequestSummary {
   const { request, responseResolves } = buildGithubAttestationRequest(username);
   const u = new URL(request.url);
   return {
@@ -137,13 +138,23 @@ export function summariseRequest(username: string, additionParams: string): Atte
     path: u.pathname,
     headerNames: Object.keys(request.header),
     parsePaths: responseResolves.map((r) => r.parsePath),
-    algorithm: ATT_MODE.algorithmType,
-    resultType: ATT_MODE.resultType,
+    algorithm,
+    resultType: "plain",
     additionParamsBytes: additionParams.length,
   };
 }
 
-const ATT_MODE = { algorithmType: "proxytls", resultType: "plain" } as const;
+type Algorithm = "proxytls" | "mpctls";
+
+/** Which zkTLS model an attempt uses. auto = official default first, then the other endpoint, then the default again. */
+export function algorithmFor(mode: AttestationMode, attempt: number): Algorithm {
+  if (mode === "proxytls" || mode === "mpctls") return mode;
+  return (["proxytls", "mpctls", "proxytls"] as const)[Math.min(attempt, 3) - 1];
+}
+
+const MAX_ATTEMPTS = 3;
+const DEFAULT_BACKOFF_MS = [1_500, 3_000];
+const isNetworkCode = (code: string) => /^100\d\d$/.test(code) || code === "99999" || code === "50006" || code === "50009";
 /** Network-class codes worth one retry; 99999 is the SDK's catch-all. */
 const RETRYABLE = new Set(["10001", "10002", "10003", "10004", "50006", "50009", "99999"]);
 
@@ -196,7 +207,9 @@ class PhaseClock {
   cold = false;
   request: AttestationRequestSummary | undefined;
   sdkError: SdkErrorDetail | null = null;
-  attempts: { attempt: number; code: string; retcode: string | null; ms: number }[] = [];
+  attempts: { attempt: number; algorithm: string; code: string; retcode: string | null; ms: number }[] = [];
+  configuredMode: AttestationMode | undefined;
+  network: NetworkProbe | null = null;
   private readonly t0 = Date.now();
   async run<T>(name: string, fn: () => Promise<T>): Promise<T> {
     const s = Date.now();
@@ -220,6 +233,8 @@ class PhaseClock {
       request: this.request,
       sdkError: this.sdkError,
       attempts: this.attempts.length ? this.attempts : undefined,
+      configuredMode: this.configuredMode,
+      network: this.network,
     };
   }
 }
@@ -294,6 +309,10 @@ export interface BackendRunInput {
   additionParams: string;
   /** Total time this run may take, including WASM start-up. */
   timeoutMs?: number;
+  /** zkTLS model (PRIMUS_ATTESTATION_MODE). Default auto. */
+  mode?: AttestationMode;
+  /** Pauses before attempt 2 and 3 (tests pass [0, 0]). */
+  backoffMs?: number[];
   /** Called once with phase timings, on success and on failure. */
   onDiagnostics?: (d: AttestationDiagnostics) => void;
 }
@@ -308,31 +327,48 @@ export async function runBackendAttestation(input: BackendRunInput): Promise<Pri
     try {
       ({ sdk, cached } = await ensureSession({ loader: input.loader, appId: input.appId, appSecret: input.appSecret, deadline }, clock));
       const { request, responseResolves } = buildGithubAttestationRequest(input.username);
-      clock.request = summariseRequest(input.username, input.additionParams);
+      const mode = input.mode ?? "auto";
+      const backoff = input.backoffMs ?? DEFAULT_BACKOFF_MS;
+      clock.configuredMode = mode;
       let raw: unknown;
       for (let attempt = 1; ; attempt++) {
+        const algorithm = algorithmFor(mode, attempt);
+        clock.request = summariseRequest(input.username, input.additionParams, algorithm);
         const attRequest = sdk.generateRequestParams(request, responseResolves, {
           userAddress: input.recipient,
           additionParams: input.additionParams,
-          attMode: { ...ATT_MODE },
+          attMode: { algorithmType: algorithm, resultType: "plain" },
         });
         const started = Date.now();
+        // Leave time for the retries that may follow.
+        const share = attempt < MAX_ATTEMPTS ? 0.6 : 1;
+        const attemptTimeout = Math.max(8_000, Math.floor((deadline - started - 1_500) * share));
         try {
-          raw = await clock.run("attest", () => sdk!.startAttestation(attRequest, Math.max(5_000, deadline - Date.now() - 1_500)));
+          raw = await clock.run("attest", () => sdk!.startAttestation(attRequest, Math.min(attemptTimeout, Math.max(5_000, deadline - Date.now() - 1_500))));
           clock.failedPhase = null;
           break;
         } catch (e) {
           const d = describeSdkError(e, secrets);
           clock.sdkError = d;
-          clock.attempts.push({ attempt, code: `${d.code}${d.subCode ? `:${d.subCode}` : ""}`, retcode: d.retcode, ms: Date.now() - started });
-          if (attempt >= 2 || !RETRYABLE.has(d.code) || deadline - Date.now() < 15_000) throw e;
-          await new Promise((r) => setTimeout(r, 1_000));
+          clock.attempts.push({ attempt, algorithm, code: `${d.code}${d.subCode ? `:${d.subCode}` : ""}`, retcode: d.retcode, ms: Date.now() - started });
+          const pause = backoff[Math.min(attempt - 1, backoff.length - 1)] ?? 0;
+          if (attempt >= MAX_ATTEMPTS || !RETRYABLE.has(d.code) || deadline - Date.now() < 12_000 + pause) throw e;
+          await new Promise((r) => setTimeout(r, pause));
         }
       }
       const parsed = PrimusAttestationSchema.safeParse(raw);
       if (!parsed.success) throw new BackendAttestationError("bad_shape", "Primus returned an attestation in an unexpected shape.", "attest");
       return parsed.data as PrimusAttestation;
     } catch (e) {
+      // Connection failures: find out whether this host can open a WebSocket to the Primus network at all.
+      if (sdk?.algoUrls && clock.sdkError && isNetworkCode(clock.sdkError.code)) {
+        const u = sdk.algoUrls;
+        clock.network = await probePrimusNetwork([
+          { name: "algorithm node (proxytls)", url: u.primusProxyUrl },
+          { name: "algorithm node (mpctls)", url: u.primusMpcUrl },
+          { name: "tls proxy", url: u.proxyUrl },
+        ]).catch(() => null);
+      }
       // A failed session may be left in an unknown state: rebuild it next time.
       if (cached || sessionStore().current?.sdk === sdk) resetCoreSession();
       if (!input.loader && sdk) await sdk.close().catch(() => undefined);
@@ -365,6 +401,8 @@ export interface RuntimeProbe {
   /** The SDK instance (and WASM runtime) was already warm in this process. */
   warm: boolean;
   diagnostics: AttestationDiagnostics | null;
+  /** Present when asked: can this host open WebSocket connections to the Primus network? */
+  network: NetworkProbe | null;
   error: string | null;
 }
 
@@ -372,15 +410,24 @@ export interface RuntimeProbe {
  * Loads the core SDK, starts its WASM runtime and node discovery, keeping the
  * session warm for the next request. Needs no secret and runs no attestation.
  */
-export async function probeCoreRuntime(appId: string, loader?: CoreSdkLoader, timeoutMs = 45_000, appSecret?: string): Promise<RuntimeProbe> {
+export async function probeCoreRuntime(appId: string, loader?: CoreSdkLoader, timeoutMs = 45_000, appSecret?: string, connect = false): Promise<RuntimeProbe> {
   const started = Date.now();
   const clock = new PhaseClock();
   const base = { sdk: "@primuslabs/zktls-core-sdk" as const };
   try {
     const { sdk, cached } = await ensureSession({ loader, appId, appSecret, deadline: started + timeoutMs }, clock);
+    let network: NetworkProbe | null = null;
+    if (connect && sdk.algoUrls) {
+      const u = sdk.algoUrls;
+      network = await probePrimusNetwork([
+        { name: "algorithm node (proxytls)", url: u.primusProxyUrl },
+        { name: "algorithm node (mpctls)", url: u.primusMpcUrl },
+        { name: "tls proxy", url: u.proxyUrl },
+      ]).catch(() => null);
+    }
     if (loader) await sdk.close().catch(() => undefined);
-    return { ok: true, ...base, durationMs: Date.now() - started, nodesReachable: !!sdk.algoUrls?.primusProxyUrl, warm: cached, diagnostics: clock.report(), error: null };
+    return { ok: true, ...base, durationMs: Date.now() - started, nodesReachable: !!sdk.algoUrls?.primusProxyUrl, warm: cached, diagnostics: clock.report(), network, error: null };
   } catch (e) {
-    return { ok: false, ...base, durationMs: Date.now() - started, nodesReachable: false, warm: false, diagnostics: clock.report(), error: redact((e as Error).message || "Core SDK failed to initialise.", []) };
+    return { ok: false, ...base, durationMs: Date.now() - started, nodesReachable: false, warm: false, diagnostics: clock.report(), network: null, error: redact((e as Error).message || "Core SDK failed to initialise.", []) };
   }
 }

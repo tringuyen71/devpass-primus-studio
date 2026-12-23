@@ -184,7 +184,19 @@ export interface AttestationDiagnostics {
   /** Sanitised detail of the last SDK error, when the run failed. */
   sdkError?: SdkErrorDetail | null;
   /** One entry per attempt (the run retries once on transient network errors). */
-  attempts?: { attempt: number; code: string; retcode: string | null; ms: number }[];
+  attempts?: { attempt: number; algorithm: string; code: string; retcode: string | null; ms: number }[];
+  /** Configured PRIMUS_ATTESTATION_MODE. */
+  configuredMode?: AttestationMode;
+  /** WebSocket/HTTPS reachability of the Primus network from this host, taken after a connection failure. */
+  network?: NetworkProbe | null;
+}
+
+export type AttestationMode = "auto" | "proxytls" | "mpctls";
+
+/** Result of opening WebSocket (wss) and HTTPS connections from this server to the Primus network. */
+export interface NetworkProbe {
+  checkedAt: string;
+  results: { name: string; host: string; scheme: "wss" | "https"; ok: boolean; ms: number; status?: number; error?: string; skipped?: string }[];
 }
 
 export interface AttestationRequestSummary {
@@ -380,7 +392,7 @@ export interface ConfigStatus {
   verifier: { endpointPresent: boolean };
   github: { tokenPresent: boolean };
   /** How Live attestation is executed on this host. */
-  runtime: { attestationExecution: "background" | "inline"; inlineBudgetSeconds: number };
+  runtime: { attestationExecution: "background" | "inline"; inlineBudgetSeconds: number; attestationMode: AttestationMode };
 }
 
 export interface CapabilitiesResponse {

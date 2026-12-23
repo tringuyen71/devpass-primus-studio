@@ -351,7 +351,7 @@ describe("serverless (inline) execution", () => {
     expect(readEnv({}).attestationInlineBudgetMs).toBe(50_000);
     expect(readEnv({ DEVPASS_ATTESTATION_BUDGET_MS: "999999" }).attestationInlineBudgetMs).toBe(55_000);
     expect(readEnv({ DEVPASS_ATTESTATION_BUDGET_MS: "10" }).attestationInlineBudgetMs).toBe(8_000);
-    expect(describeConfig(readEnv({ NETLIFY: "true" })).runtime).toEqual({ attestationExecution: "inline", inlineBudgetSeconds: 50 });
+    expect(describeConfig(readEnv({ NETLIFY: "true" })).runtime).toEqual({ attestationExecution: "inline", inlineBudgetSeconds: 50, attestationMode: "auto" });
   });
 
   function inlineCtx(provider: ReturnType<typeof fakeLiveProvider>, extra: Record<string, string> = {}) {

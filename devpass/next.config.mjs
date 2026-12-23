@@ -3,7 +3,7 @@ const nextConfig = {
   outputFileTracingRoot: import.meta.dirname,
   reactStrictMode: true,
   // zktls-core-sdk loads a WASM module and worker threads at runtime: do not bundle it.
-  serverExternalPackages: ["@primuslabs/zktls-core-sdk"],
+  serverExternalPackages: ["@primuslabs/zktls-core-sdk", "ws"],
   // Ship the SDK's WASM module and worker files with the serverless functions that run attestations.
   outputFileTracingIncludes: {
     "/api/attestations": ["./node_modules/@primuslabs/zktls-core-sdk/dist/**/*", "./node_modules/@primuslabs/zktls-core-sdk/native/**/*"],

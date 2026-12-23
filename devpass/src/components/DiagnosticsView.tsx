@@ -1,4 +1,5 @@
 import type { AttestationDiagnostics } from "@/lib/types";
+import { NetworkProbeView } from "./NetworkProbeView";
 
 /** Timing, what was attested, and the sanitised SDK error. Nothing here is secret. */
 export function DiagnosticsView({ d }: { d: AttestationDiagnostics }) {
@@ -17,7 +18,8 @@ export function DiagnosticsView({ d }: { d: AttestationDiagnostics }) {
             {d.request.path} · headers [{d.request.headerNames.join(", ")}] · {d.request.algorithm}/{d.request.resultType} · parse {d.request.parsePaths.join(" ")}
           </p>
         )}
-        {d.attempts && d.attempts.length > 0 && <p>attempts: {d.attempts.map((a) => `#${a.attempt} code ${a.code}${a.retcode ? ` retcode ${a.retcode}` : ""} (${a.ms} ms)`).join(" · ")}</p>}
+        {d.attempts && d.attempts.length > 0 && <p>attempts: {d.attempts.map((a) => `#${a.attempt} ${a.algorithm} code ${a.code}${a.retcode ? ` retcode ${a.retcode}` : ""} (${a.ms} ms)`).join(" · ")}</p>}
+        {d.configuredMode && <p>mode: PRIMUS_ATTESTATION_MODE={d.configuredMode}{d.configuredMode === "auto" ? " (proxytls first, mpctls on the next attempt after a connection failure)" : ""}</p>}
         {e && (
           <>
             <p className="text-amber-200">
@@ -35,6 +37,7 @@ export function DiagnosticsView({ d }: { d: AttestationDiagnostics }) {
             {e.stages.length > 0 && <p>stages: {e.stages.map((s) => `${s.stage}=${s.statusDescription ?? s.status ?? "?"}${s.errCode ? `(${s.errCode})` : ""}`).join(" · ")}</p>}
           </>
         )}
+        {d.network && <NetworkProbeView p={d.network} />}
         <p>
           node {d.node} · instance up {d.instanceUptimeSec}s
         </p>

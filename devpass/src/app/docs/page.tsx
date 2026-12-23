@@ -165,6 +165,17 @@ export default function DocsPage() {
             <P><strong className="text-white">Limits.</strong> Netlify&apos;s synchronous functions stop at 60 seconds, so Live attestation runs inline within a 50 second budget and is marked failed, never faked, if it takes longer. The in-memory store does not survive cold starts or other instances, so lookups by ID can return &quot;not found&quot;. A database is required before real use.</P>
           </Section>
 
+          <Section id="backend-hosting" title="Where the backend path can run">
+            <P>Server-side attestation needs the server to open an outbound <strong className="text-white">WebSocket (wss)</strong> to the Primus algorithm node. If it cannot, the session fails with Primus error 10003 or 10004 (&quot;connect to pado error&quot;) a second or so after it starts. No setting in DevPass can fix a host that blocks that connection.</P>
+            <ol className="list-decimal space-y-2 pl-5 text-slate-300">
+              <li>Open Settings and press <strong className="text-white">Check Primus network</strong>. It tries wss and plain HTTPS from the host that runs DevPass and shows each result. A failed attestation also attaches this check automatically.</li>
+              <li>If HTTPS works but every wss connection fails, run DevPass on a long-running host that allows outbound WebSockets (a VPS, Fly.io, Render or Railway): <Code>bun install</Code>, <Code>bun run build</Code>, <Code>bun run start</Code>, with <Code>PRIMUS_APP_SECRET</Code> set. There the attestation runs in the background and the page polls, with no 60 second function limit.</li>
+              <li>Mode: <Code>PRIMUS_ATTESTATION_MODE</Code> is <Code>auto</Code> by default (proxytls first, mpctls on the next attempt after a connection failure, three attempts with backoff). Set <Code>proxytls</Code> or <Code>mpctls</Code> to force one model.</li>
+              <li>The browser extension path (<Code>PRIMUS_GITHUB_TEMPLATE_ID</Code>) does not use the server connection, but it needs a GitHub template that Primus cannot capture yet.</li>
+            </ol>
+            <P>Primus also publishes <Code>@primuslabs/zktls-page-core-sdk</Code>, which runs the WASM in the visitor&apos;s own browser with a server-signed request. It needs cross-origin isolation headers and static WASM assets, and DevPass does not implement it yet.</P>
+          </Section>
+
           <Section id="security" title="Security model">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">

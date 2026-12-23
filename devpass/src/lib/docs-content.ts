@@ -54,6 +54,7 @@ export const ENV_VARS: EnvVar[] = [
   { name: "PRIMUS_APP_SECRET", scope: "server-only", enables: "zktlsAttestation (backend path: the server runs zkTLS and signs requests)", obtain: "Secret Key of the Primus project (shown once in the console). Add it to the workspace .env or your host's secret settings, never in chat or code." },
   { name: "PRIMUS_GITHUB_TEMPLATE_ID", scope: "server-only", enables: "OPTIONAL browser-extension path only. Not needed for the backend path.", obtain: "Primus console > My Templates (currently cannot capture GitHub fields)." },
   { name: "PRIMUS_ZKTLS_ENDPOINT", scope: "server-only", enables: "Optional zkTLS service base URL (reserved).", obtain: "docs-test.padolabs.org/build/developer-hub." },
+  { name: "PRIMUS_ATTESTATION_MODE", scope: "server-only", enables: "Backend zkTLS model: auto (default), proxytls or mpctls.", obtain: "Optional. auto tries proxytls first, then mpctls after a connection failure." },
   { name: "PRIMUS_ATTESTOR_ADDRESS", scope: "server-only", enables: "attestationVerification: override of the attestor signer.", obtain: "Leave empty to use the production address from zktls-js-sdk." },
   { name: "PRIMUS_DVC_ENDPOINT", scope: "server-only", enables: "dvc, zkvmProof", obtain: "Run dvc-service from primus-labs/DVC-Demo or use the endpoint Primus provides." },
   { name: "PRIMUS_DVC_PROGRAM_ID", scope: "server-only", enables: "dvc, zkvmProof", obtain: "Returned by dvc-service /uploadProgram after uploading your guest program ELF." },

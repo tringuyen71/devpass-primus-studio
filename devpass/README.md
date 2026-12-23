@@ -86,7 +86,7 @@ DevPass is a full-stack Next.js app: its API routes and the Primus SDK run on th
 2. In Site configuration, Environment variables, add (names only here):
    - `PRIMUS_APP_SECRET`: the Secret Key from the Primus console. Mark it as a secret. Server-only.
    - `PRIMUS_APP_ID`: optional, the public Application ID (built-in default).
-   - Optional: `NEXT_PUBLIC_APP_MODE=live` to open in Live by default (build-time, needs a redeploy), `GITHUB_TOKEN`, `DEVPASS_ATTESTATION_BUDGET_MS`.
+   - Optional: `NEXT_PUBLIC_APP_MODE=live` to open in Live by default (build-time, needs a redeploy), `GITHUB_TOKEN`, `DEVPASS_ATTESTATION_BUDGET_MS`, `PRIMUS_ATTESTATION_MODE`.
 3. Deploy, open Settings, and check that the Primus configuration shows the secret present and the backend path ready.
 
 Limits on Netlify, stated plainly:
@@ -96,6 +96,14 @@ Limits on Netlify, stated plainly:
 - **In-memory store.** Records live in one function instance's memory and are lost on cold start, redeploy or when another instance answers. The page keeps a display-only copy of the last confirmed attestation, but public verification of a passport, proof or attestation by ID can fail with "not found" on Netlify. Add a database (`src/lib/store.ts`) before relying on it.
 - **Proofs and passports** in Live still need `PRIMUS_DVC_ENDPOINT`, `PRIMUS_DVC_PROGRAM_ID` and `PRIMUS_VERIFIER_ENDPOINT`.
 - **Rate limits** are per instance.
+
+## Where the backend attestation can run
+Server-side attestation needs the server to open an outbound WebSocket to the Primus algorithm node. A host that blocks it fails with Primus error 10003/10004 ("connect to pado error"), and no DevPass setting can fix that.
+
+1. In Settings press **Check Primus network**: it tries WebSocket and HTTPS from the host and shows each result.
+2. If HTTPS works but WebSockets fail, run DevPass on a long-running host that allows outbound WebSockets (VPS, Fly.io, Render, Railway): `bun install`, `bun run build`, `bun run start`, with `PRIMUS_APP_SECRET` set.
+3. `PRIMUS_ATTESTATION_MODE` (default `auto`): proxytls first (the Primus default), mpctls (a different Primus endpoint) on the next attempt after a connection failure, three attempts with backoff. `proxytls` or `mpctls` force one model.
+4. The browser extension path is the alternative, but needs a GitHub template that Primus cannot capture yet.
 
 ## Security model
 
