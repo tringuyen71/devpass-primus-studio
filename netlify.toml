@@ -1,0 +1,25 @@
+# Netlify config for the DevPass Next.js app, which lives in the `devpass/` folder
+# of this repository. Paths below are relative to the base directory.
+#
+# Env var NAMES to set in Site configuration > Environment variables (never values here):
+#   PRIMUS_APP_SECRET  (SECRET, server-only; mark it as a secret in the Netlify UI)
+#   PRIMUS_APP_ID      (public Application ID; optional, built-in default)
+
+[build]
+  base = "devpass"
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Node 22 LTS: supported by Next 15 and by @primuslabs/zktls-core-sdk (WASM mode).
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+# Next.js runtime: serves the pages and runs the API routes as Netlify Functions.
+# Installed from devpass/package.json (devDependencies).
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+# Live attestation runs inline on Netlify and must finish inside one synchronous
+# function invocation (60 s limit). DevPass budgets 50 s by default; override with
+# DEVPASS_ATTESTATION_BUDGET_MS (8000 to 55000).

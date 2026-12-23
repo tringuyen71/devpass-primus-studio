@@ -1,8 +1,10 @@
-# DevPass on Netlify (Next.js runtime). Deploys the app and its API routes as
-# Netlify Functions. Env var NAMES to set in Site configuration > Environment variables:
+# Netlify config used when the DevPass folder is the build base (or the repo root).
+# Keep in sync with the root netlify.toml, which adds `base = "devpass"` for the
+# whole-workspace repository. Paths are relative to the base directory.
+#
+# Env var NAMES to set in Site configuration > Environment variables (never values here):
+#   PRIMUS_APP_SECRET  (SECRET, server-only; mark it as a secret in the Netlify UI)
 #   PRIMUS_APP_ID      (public Application ID; optional, built-in default)
-#   PRIMUS_APP_SECRET  (SECRET, server-only; mark it as secret in the Netlify UI)
-# Never put secret values in this file.
 
 [build]
   command = "npm run build"
@@ -13,6 +15,7 @@
   NODE_VERSION = "22"
   NEXT_TELEMETRY_DISABLED = "1"
 
+# Next.js runtime: serves the pages and runs the API routes as Netlify Functions.
 [[plugins]]
   package = "@netlify/plugin-nextjs"
 
