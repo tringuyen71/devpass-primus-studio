@@ -1,0 +1,15 @@
+# Dependencies and build output
+node_modules
+.next
+.netlify
+coverage
+*.tsbuildinfo
+next-env.d.ts
+
+# Secrets: never commit real credentials. Only .env.example is tracked.
+.env
+.env.*
+!.env.example
+.circle/
+*.pem
+*.key

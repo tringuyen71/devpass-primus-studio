@@ -1,0 +1,8 @@
+# Secrets and build output. Never commit real credentials.
+.env
+.env.*
+!.env.example
+.circle/
+node_modules
+.next
+exports/

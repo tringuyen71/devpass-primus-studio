@@ -1,0 +1,6 @@
+{
+  "ignorePatterns": [".next", "node_modules"],
+  "rules": {
+    "react/set-state-in-effect": "off"
+  }
+}

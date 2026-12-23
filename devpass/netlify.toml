@@ -1,0 +1,21 @@
+# DevPass on Netlify (Next.js runtime). Deploys the app and its API routes as
+# Netlify Functions. Env var NAMES to set in Site configuration > Environment variables:
+#   PRIMUS_APP_ID      (public Application ID; optional, built-in default)
+#   PRIMUS_APP_SECRET  (SECRET, server-only; mark it as secret in the Netlify UI)
+# Never put secret values in this file.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Node 22 LTS: supported by Next 15 and by @primuslabs/zktls-core-sdk (WASM mode).
+  NODE_VERSION = "22"
+  NEXT_TELEMETRY_DISABLED = "1"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
+
+# Live attestation runs inline on Netlify and must finish inside one synchronous
+# function invocation (60 s limit). DevPass budgets 50 s by default; override with
+# DEVPASS_ATTESTATION_BUDGET_MS (8000 to 55000).
